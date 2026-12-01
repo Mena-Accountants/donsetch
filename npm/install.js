@@ -30,7 +30,43 @@ const { findExistingBinary } = require('./resolve-binary.js');
 
 const REPO = 'dondai44423/donsetch';
 const VERSION = require('./package.json').version;
+
+// Must match src/release_sign.rs::RELEASE_VERIFYING_KEY_HEX. Replace both after
+// running `node scripts/gen-release-signing-key.js` offline. Private seed lives
+// only as GitHub Actions secret DONSETCH_RELEASE_SIGNING_KEY.
+const RELEASE_VERIFYING_KEY_HEX =
+  '8f459ab9ba6bbf84086308d03744ed0a3fa5ea420b53f183b2353c98d2e8187d';
 const REQUEST_TIMEOUT_MS = 30_000;
+
+function ed25519PublicKeyFromRaw(raw32) {
+  const der = Buffer.concat([
+    Buffer.from('302a300506032b6570032100', 'hex'),
+    raw32,
+  ]);
+  return crypto.createPublicKey({ key: der, format: 'der', type: 'spki' });
+}
+
+function decodeManifestSignature(raw) {
+  const text = Buffer.isBuffer(raw) ? raw.toString('utf8') : String(raw);
+  const trimmed = text.trim();
+  if (/^[0-9a-fA-F]{128}$/.test(trimmed)) {
+    return Buffer.from(trimmed, 'hex');
+  }
+  const b64 = Buffer.from(trimmed, 'base64');
+  if (b64.length === 64) return b64;
+  throw new Error('manifest signature must be 64 raw bytes, 128-char hex, or base64');
+}
+
+// Verify Ed25519 signature over the exact SHA-256 manifest bytes.
+function verifyManifestSignature(manifestText, signatureRaw, publicKeyHex = RELEASE_VERIFYING_KEY_HEX) {
+  if (!/^[0-9a-fA-F]{64}$/.test(publicKeyHex)) {
+    throw new Error('embedded release verifying key is not 64 hex chars');
+  }
+  const key = ed25519PublicKeyFromRaw(Buffer.from(publicKeyHex, 'hex'));
+  const sig = decodeManifestSignature(signatureRaw);
+  const ok = crypto.verify(null, Buffer.from(manifestText, 'utf8'), key, sig);
+  if (!ok) throw new Error('Ed25519 manifest signature verification failed');
+}
 const MAX_REDIRECTS = 5;
 const RETRIES = 3;
 const RETRY_BACKOFF_MS = [1_000, 3_000];
@@ -1167,6 +1203,27 @@ async function install(opts = {}) {
     }
     ui.stepOk('Checksum', `sha256 \u00B7 ${expectedHash.slice(0, 12)}\u2026`);
 
+    // Optional Ed25519 signature over the exact .sha256 bytes. Historical
+    // releases omit `.sig` and stay on SHA-256 only; when published, verify
+    // and refuse a bad signature.
+    ui.stage('Checking manifest signature\u2026');
+    let sigRaw = null;
+    try {
+      sigRaw = await fetchText(`${checksumUrl}.sig`, (m) => ui.warn(m));
+    } catch (err) {
+      const assets = err.retryable === false ? null : await getApiAssets();
+      const alt = assets && assets.get(`${plat.asset}.sha256.sig`);
+      if (alt) {
+        sigRaw = await fetchText(alt, (m) => ui.warn(m));
+      }
+    }
+    if (sigRaw != null) {
+      verifyManifestSignature(checksumRaw, sigRaw);
+      ui.stepOk('Signature', 'Ed25519 verifies against embedded release key');
+    }
+    // No `.sig` asset: historical unsigned release. Stay on SHA-256 only
+    // without a warning so ordinary installs stay quiet during the rollout.
+
     // 2. Download platform archive (resumable + parallel boost on slow CDN).
     const dlStarted = Date.now();
     ui.stage(`Downloading ${plat.asset}\u2026`);
@@ -1351,4 +1408,6 @@ module.exports = {
   platformFor,
   supportedPlatforms,
   extractTarGz,
+  RELEASE_VERIFYING_KEY_HEX,
+  verifyManifestSignature,
 };

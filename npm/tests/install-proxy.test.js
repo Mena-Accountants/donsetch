@@ -162,7 +162,8 @@ async function scenario(tag, {
 // allow in SNI (node 22 and 24 both send an IP servername as given).
 function assertTunnelled(s, host) {
   const tunnels = JSON.stringify(s.proxy.tunnels);
-  assert.equal(s.proxy.tunnels.length, 2, `one tunnel per download: ${tunnels}`);
+  // Three tunnels: SHA-256 manifest, optional .sha256.sig probe, then tarball.
+  assert.equal(s.proxy.tunnels.length, 3, `one tunnel per download: ${tunnels}`);
   for (const t of s.proxy.tunnels) {
     assert.ok(t.up > 0 && t.down > 0, `a tunnel carried no bytes: ${tunnels}`);
   }
@@ -173,7 +174,7 @@ function assertTunnelled(s, host) {
     `the mirror accepted a direct connection (tunnels ${tunnels}, mirror peers ${JSON.stringify(s.mirror.peers)})`
   );
   const sni = net.isIP(host) ? null : host;
-  assert.deepEqual(s.mirror.sni, [sni, sni], 'SNI');
+  assert.deepEqual(s.mirror.sni, [sni, sni, sni], 'SNI');
 }
 
 const skip = () => (!h.IS_POSIX || !h.assetName() ? 'posix fixture' : false);
@@ -196,7 +197,7 @@ test('credentials in HTTPS_PROXY reach an authenticating proxy', async (t) => {
   if (skip()) return t.skip(skip());
   const want = basic(USER, PASS);
   const s = await scenario('proxy-auth', { want, credentials: userinfo(USER, PASS) });
-  assert.deepEqual(s.proxy.tunnels.map((x) => x.auth), [want, want], s.out);
+  assert.deepEqual(s.proxy.tunnels.map((x) => x.auth), [want, want, want], s.out);
   assert.equal(s.r.code, 0, s.out);
   assert.equal(s.installed, BIN_BODY, s.out);
   assertTunnelled(s, RELEASE_HOST);
@@ -208,7 +209,7 @@ test("the wrapper's self-healing install goes through the authenticating proxy",
   const s = await scenario('proxy-wrapper', { want, credentials: userinfo(USER, PASS), wrapper: true });
   assert.equal(s.r.code, 0, s.out);
   assert.equal(s.r.stdout, 'TARBALL-BINARY --version\n', s.out);
-  assert.deepEqual(s.proxy.tunnels.map((x) => x.auth), [want, want], s.out);
+  assert.deepEqual(s.proxy.tunnels.map((x) => x.auth), [want, want, want], s.out);
   assertTunnelled(s, RELEASE_HOST);
 });
 
@@ -241,7 +242,8 @@ test('NO_PROXY naming the release host keeps the download direct', async (t) => 
   assert.equal(s.r.code, 0, s.out);
   assert.equal(s.installed, BIN_BODY, s.out);
   assert.deepEqual(s.proxy.tunnels, [], 'the proxy must see nothing');
-  assert.equal(s.mirror.hits.length, 2, s.out);
+  // SHA-256 manifest, optional .sha256.sig probe, then tarball.
+  assert.equal(s.mirror.hits.length, 3, s.out);
 });
 
 

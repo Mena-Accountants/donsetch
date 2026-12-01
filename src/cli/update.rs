@@ -13,11 +13,14 @@
 //!      answers for an unattended run (`confirm_major_update`).
 //!   4. Download the platform-correct tarball + SHA256 from
 //!      `releases/download/v<tag>/donsetch-{platform}.tar.gz`.
-//!   5. Verify SHA256.
-//!   6. Extract (flate2 + tar).
-//!   7. Replace the binary in place (atomic on Unix, rename-then-
+//!   5. When a sibling `.sha256.sig` is published, verify it with the
+//!      embedded Ed25519 verifying key (`crate::release_sign`); unsigned
+//!      historical releases keep working (SHA-256 alone).
+//!   6. Verify SHA256.
+//!   7. Extract (flate2 + tar).
+//!   8. Replace the binary in place (atomic on Unix, rename-then-
 //!      write on Windows). Also replaces pdfium.dll and onnxruntime.dll on Windows.
-//!   8. Clean up temp files and old backups.
+//!   9. Clean up temp files and old backups.
 
 use std::path::Path;
 
@@ -64,7 +67,7 @@ pub fn help() {
     println!(
         "  {}",
         cli::dim(
-            "Downloads over 8 parallel range streams with automatic mirror failover, verifies\n  SHA-256 before unpacking, swaps atomically, and saves a backup for `donsetch rollback`."
+            "Downloads over 8 parallel range streams with automatic mirror failover, verifies\n  SHA-256 (and Ed25519 when a .sha256.sig is published) before unpacking, swaps atomically,\n  and saves a backup for `donsetch rollback`."
         )
     );
     println!();
@@ -264,8 +267,8 @@ pub async fn run(args: &[String]) {
     // ── 1. Checksum manifest first ───────────────────────────
 
     let sha_spin = cli::Spinner::new("Fetching SHA-256 manifest\u{2026}");
-    let sha256_text = match fetcher.fetch(&sha256_url).await {
-        Ok(out) if out.status == 200 => String::from_utf8_lossy(&out.body).to_string(),
+    let sha256_bytes = match fetcher.fetch(&sha256_url).await {
+        Ok(out) if out.status == 200 => out.body,
         Ok(out) => {
             sha_spin.stop();
             cli::check_fail("checksum manifest", &format!("HTTP {}", out.status), "");
@@ -278,6 +281,7 @@ pub async fn run(args: &[String]) {
         }
     };
     sha_spin.stop();
+    let sha256_text = String::from_utf8_lossy(&sha256_bytes).to_string();
     let expected = sha256_text
         .split_whitespace()
         .next()
@@ -289,6 +293,31 @@ pub async fn run(args: &[String]) {
         expected.clone()
     };
     cli::check_pass("checksum manifest", &format!("sha256 · {short_expected}"));
+
+    // Optional Ed25519 signature over the exact .sha256 bytes. Historical
+    // releases ship no `.sig` and stay on SHA-256 only; when a signature is
+    // published, verification against the embedded key is mandatory.
+    let sig_url = format!("{sha256_url}.sig");
+    match fetcher.fetch(&sig_url).await {
+        Ok(out) if out.status == 200 => {
+            match crate::release_sign::verify_manifest_signature(&sha256_bytes, &out.body) {
+                Ok(()) => cli::check_pass(
+                    "manifest signature",
+                    "Ed25519 verifies against embedded release key",
+                ),
+                Err(e) => {
+                    cli::check_fail("manifest signature", &e, "");
+                    std::process::exit(1);
+                }
+            }
+        }
+        Ok(_) | Err(_) => {
+            cli::check_warn(
+                "manifest signature",
+                "not published for this release; SHA-256 only",
+            );
+        }
+    }
 
     // ── 2. Download tarball (8-lane parallel ConduitBar) ─────
 

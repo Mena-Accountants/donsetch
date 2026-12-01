@@ -322,7 +322,7 @@ fn crawl_get(args: &Value) -> Value {
         }
     }
     json!({
-        "content": [{ "type": "text", "text": text.trim_end() }],
+        "content": [{ "type": "text", "text": super::frame_untrusted_web_content(text.trim_end()) }],
         "structuredContent": structured,
         "_meta": {"com.donsetch/crawl-debug": {"job": id, "handle": handle, "mode": "get"}},
     })
@@ -866,7 +866,7 @@ pub(super) fn render_crawl_result(
         "model": &result.model,
     });
     json!({
-        "content": [{"type": "text", "text": text.trim_end()}],
+        "content": [{"type": "text", "text": super::frame_untrusted_web_content(text.trim_end())}],
         "structuredContent": structured,
         "_meta": {"com.donsetch/crawl-debug": debug},
     })
@@ -1037,7 +1037,7 @@ fn render_crawl_plan(
         "run": &result.run,
     });
     json!({
-        "content": [{"type": "text", "text": text.trim_end()}],
+        "content": [{"type": "text", "text": super::frame_untrusted_web_content(text.trim_end())}],
         "structuredContent": structured,
         "_meta": {"com.donsetch/crawl-debug": debug},
     })
@@ -1115,7 +1115,7 @@ fn render_crawl_digest(result: &crate::crawl::CrawlResult) -> Value {
         structured["next_action"] = json!(next_action);
     }
     json!({
-        "content": [{ "type": "text", "text": text.trim_end() }],
+        "content": [{ "type": "text", "text": super::frame_untrusted_web_content(text.trim_end()) }],
         "structuredContent": structured,
         "_meta": {"com.donsetch/crawl-debug": {
             "mode": if result.delta.is_some() { "diff" } else { "run" },
@@ -1252,7 +1252,7 @@ pub(super) fn render_crawl_dataset(
         "model": &result.model,
     });
     json!({
-        "content": [{ "type": "text", "text": text.trim_end() }],
+        "content": [{ "type": "text", "text": super::frame_untrusted_web_content(text.trim_end()) }],
         "structuredContent": structured,
         "_meta": { "com.donsetch/crawl-debug": debug },
     })
@@ -1330,7 +1330,7 @@ fn render_crawl_run_dataset(result: &crate::crawl::CrawlResult) -> Value {
         structured["next_action"] = json!(next_action);
     }
     json!({
-        "content": [{ "type": "text", "text": text.trim_end() }],
+        "content": [{ "type": "text", "text": super::frame_untrusted_web_content(text.trim_end()) }],
         "structuredContent": structured,
         "_meta": {"com.donsetch/crawl-debug": {"mode": "run", "rows": rows.len(), "dataset_version": 3}},
     })

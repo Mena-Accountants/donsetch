@@ -17,6 +17,11 @@
 //!   the binary).
 //! - Serializes concurrent installs both in-process (`tokio::sync::Mutex`) and
 //!   across processes (OS lock file `<cache_dir>/bin/bladebro.install.lock`).
+//!
+//! Signing note: Bladebro companions bundled inside DonSeTch release tarballs
+//! are covered by the DonSeTch `.sha256` + optional `.sha256.sig` Ed25519 check
+//! in `cli::update` / `npm/install.js`. This module's standalone upstream
+//! download from `BLADEBRO_REPO` remains SHA-256-only (third-party manifests).
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};

@@ -56,6 +56,18 @@ stores clearance cookies in the local state directory. Credential-bearing state 
 owner-only file permissions on Unix; Windows relies on the state directory's
 OS access controls. Cached pages and downloaded model files also live locally.
 
+Release tarball SHA-256 manifests may carry a sibling `.sha256.sig` Ed25519
+signature verified against the embedded public key in `src/release_sign.rs`
+(and `npm/install.js`). Unsigned historical releases still install with
+SHA-256 alone. New releases are signed in CI when the repository secret
+`DONSETCH_RELEASE_SIGNING_KEY` is configured (private seed only; never
+committed). Generate a keypair offline with
+`node scripts/gen-release-signing-key.js`.
+
+Fetched, searched, and crawled MCP tool text is wrapped in
+`BEGIN_UNTRUSTED_WEB_CONTENT` / `END_UNTRUSTED_WEB_CONTENT` markers and
+documented as untrusted data in the MCP server instructions.
+
 Outbound requests include the requested research, version/update checks, and
 optional model downloads. DonSeTch has no telemetry collection.
 PDFium libraries are downloaded at build time; OCR models are

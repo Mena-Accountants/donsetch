@@ -101,7 +101,7 @@ jobs:
       version: ${{ steps.p.outputs.version }}
       tests: ${{ steps.p.outputs.tests }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           filter: blob:none
@@ -172,7 +172,7 @@ jobs:
       contents: read
       actions: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - id: setup
         uses: ./.github/actions/setup
         with:
@@ -181,7 +181,7 @@ jobs:
       - run: cargo fmt --all -- --check
       - name: Test budget (fixtures and ceilings, no build)
         run: python3 scripts/test_budget.py --static
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
         with:
           tool: cargo-deny
       - run: cargo deny --all-features check --hide-inclusion-graph
@@ -207,8 +207,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24'
       - run: node --test --test-timeout=90000 npm/tests/*.test.js
@@ -228,12 +228,12 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.tests) }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - id: setup
         uses: ./.github/actions/setup
         with:
           lane: test-${{ matrix.name }}
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
         with:
           tool: nextest
 
@@ -320,7 +320,7 @@ jobs:
             rustflags: ''
             cache: 'true'       # cold is 16 minutes
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - id: setup
         uses: ./.github/actions/setup
         with:
@@ -390,7 +390,7 @@ jobs:
           tar czf ../../donsetch-${{ matrix.name }}.tar.gz $files
           cd ../..
           sha256sum donsetch-${{ matrix.name }}.tar.gz | tee donsetch-${{ matrix.name }}.tar.gz.sha256
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: donsetch-${{ matrix.name }}
           path: donsetch-${{ matrix.name }}.*
@@ -430,8 +430,8 @@ jobs:
       # credential failure cannot redden a release that already shipped.
       actions: write
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: artifacts
           merge-multiple: true
@@ -443,6 +443,19 @@ jobs:
               || { echo "::error::missing artifact for $p"; exit 1; }
             (cd artifacts && sha256sum -c "donsetch-$p.tar.gz.sha256")
           done
+      # Sign each SHA-256 manifest with the offline Ed25519 seed.
+      # Secret name only (never commit the value): DONSETCH_RELEASE_SIGNING_KEY
+      # Fail closed for a new release publish when the secret is empty.
+      - name: Sign SHA-256 manifests
+        env:
+          DONSETCH_RELEASE_SIGNING_KEY: ${{ secrets.DONSETCH_RELEASE_SIGNING_KEY }}
+        run: |
+          if [ -z "${DONSETCH_RELEASE_SIGNING_KEY}" ]; then
+            echo "::error::DONSETCH_RELEASE_SIGNING_KEY is required to publish a signed release (64-char hex Ed25519 seed). Generate offline with: node scripts/gen-release-signing-key.js"
+            exit 1
+          fi
+          node scripts/sign-release-manifests.js artifacts/donsetch-*.tar.gz.sha256
+          ls -la artifacts/*.sig
       - name: Release notes from CHANGELOG
         env:
           VERSION: ${{ needs.plan.outputs.version }}
@@ -469,9 +482,9 @@ jobs:
           tag="v$VERSION"
           pre=""; case "$VERSION" in *-*) pre="--prerelease" ;; esac
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" artifacts/donsetch-*.tar.gz artifacts/donsetch-*.sha256 --clobber
+            gh release upload "$tag" artifacts/donsetch-*.tar.gz artifacts/donsetch-*.sha256 artifacts/donsetch-*.sig --clobber
           else
-            gh release create "$tag" artifacts/donsetch-*.tar.gz artifacts/donsetch-*.sha256 \
+            gh release create "$tag" artifacts/donsetch-*.tar.gz artifacts/donsetch-*.sha256 artifacts/donsetch-*.sig \
               --target "$GITHUB_SHA" --title "$tag" --notes-file RELEASE_BODY.md $pre
           fi
       # Its own run, not a job of this one. `workflow_dispatch` is the one event
@@ -519,12 +532,12 @@ jobs:
       contents: read
       actions: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - id: setup
         uses: ./.github/actions/setup
         with:
           lane: heavy-linux-x86_64
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
         with:
           tool: nextest
       - name: Heavy set
@@ -550,15 +563,15 @@ jobs:
       matrix:
         target: [extract, charset, paginate, sitemap, feed]
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@nightly
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@6a52aad76a94a5fbc50d567bb5be24419801c1fb # nightly
         with:
           components: rust-src
           targets: x86_64-unknown-linux-gnu
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
         with:
           tool: cargo-fuzz
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '>=1.22.0'
       - run: |
@@ -569,7 +582,7 @@ jobs:
         run: |
           mkdir -p corpus/${{ matrix.target }} artifacts/${{ matrix.target }}
           cargo fuzz run ${{ matrix.target }} --target x86_64-unknown-linux-gnu -s none -- -max_total_time=90 -artifact_prefix=artifacts/${{ matrix.target }}/
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
           name: fuzz-artifacts-${{ matrix.target }}

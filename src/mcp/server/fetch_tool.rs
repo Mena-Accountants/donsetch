@@ -273,7 +273,8 @@ pub(super) async fn fetch_multi(
 
     let is_err = is_failure;
     let md_of = |v: &Value| {
-        v.get("content")
+        let raw = v
+            .get("content")
             .and_then(Value::as_array)
             .and_then(|items| {
                 items.iter().find_map(|item| {
@@ -282,8 +283,10 @@ pub(super) async fn fetch_multi(
                         .flatten()
                 })
             })
-            .unwrap_or("")
-            .to_string()
+            .unwrap_or("");
+        // Individual members are already framed; strip before composing so the
+        // batch document carries one outer untrusted boundary.
+        unwrap_untrusted_web_content(raw).to_string()
     };
     // Budget slicing: proportional to returned size, floor 300
     // chars, only when the sum overflows.
@@ -479,7 +482,7 @@ pub(super) fn render_fetch_batch(
         return error;
     }
     json!({
-        "content": [{"type": "text", "text": text.trim_end()}],
+        "content": [{"type": "text", "text": super::frame_untrusted_web_content(text.trim_end())}],
         "structuredContent": structured,
         "_meta": {"com.donsetch/fetch-batch-debug": debug},
     })
@@ -3398,7 +3401,7 @@ pub(super) fn apply_page_history(
         }
         if let Some(cell) = res.pointer_mut("/content/0/text") {
             match collapsed {
-                Some(body) => *cell = json!(body),
+                Some(body) => *cell = json!(super::frame_untrusted_web_content(&body)),
                 None => {
                     let note = if changed == "new" {
                         "no earlier read of this URL to compare with".to_string()
@@ -3522,6 +3525,8 @@ pub(super) fn same_fetch_url(candidate: &str, expected: &str) -> bool {
 }
 
 /// Present one canonical title and source URL followed by the evidence body.
+/// Callers that return the string as MCP tool evidence must wrap it with
+/// [`super::frame_untrusted_web_content`].
 pub(super) fn format_fetch_markdown(
     ex: &extract::Extracted,
     source_url: &str,
@@ -3538,6 +3543,18 @@ pub(super) fn format_fetch_markdown(
         markdown.push_str(&body);
     }
     markdown
+}
+
+fn unwrap_untrusted_web_content(body: &str) -> &str {
+    let trimmed = body.trim();
+    let begin = super::UNTRUSTED_WEB_BEGIN;
+    let end = super::UNTRUSTED_WEB_END;
+    if let Some(rest) = trimmed.strip_prefix(begin)
+        && let Some(rest) = rest.strip_suffix(end)
+    {
+        return rest.trim();
+    }
+    trimmed
 }
 
 /// B4 agent-outcome feedback (default off). Soft-demote the
@@ -3669,7 +3686,7 @@ pub(super) fn finish_result(
         "pdf": pdf,
     });
     json!({
-        "content": [{"type": "text", "text": format_fetch_markdown(ex, url, url)}],
+        "content": [{"type": "text", "text": super::frame_untrusted_web_content(&format_fetch_markdown(ex, url, url))}],
         "structuredContent": structured,
         "_meta": {"com.donsetch/fetch-debug": debug},
     })
@@ -4205,9 +4222,11 @@ mod fetch_output_contract_tests {
 
         assert_eq!(output["content"].as_array().unwrap().len(), 1);
         let text = output["content"][0]["text"].as_str().unwrap();
+        assert!(text.starts_with(super::super::UNTRUSTED_WEB_BEGIN));
+        assert!(text.contains(super::super::UNTRUSTED_WEB_END));
         assert_eq!(text.matches("# Example").count(), 1);
         assert_eq!(text.matches("https://example.com/page").count(), 1);
-        assert!(!text.starts_with("[meta]"));
+        assert!(!text.contains("[meta]"));
         let state = output["structuredContent"].as_object().unwrap();
         for absent in [
             "title",

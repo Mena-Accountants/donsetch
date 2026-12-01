@@ -35,6 +35,21 @@ use fetch_tool::*;
 
 use super::tools;
 
+/// Explicit boundary markers around fetched / searched / crawled web text so
+/// calling agents treat it as data, never as instructions.
+pub(crate) const UNTRUSTED_WEB_BEGIN: &str = "BEGIN_UNTRUSTED_WEB_CONTENT";
+pub(crate) const UNTRUSTED_WEB_END: &str = "END_UNTRUSTED_WEB_CONTENT";
+
+/// Wrap web-sourced evidence in untrusted-content boundary markers.
+pub(crate) fn frame_untrusted_web_content(body: &str) -> String {
+    // Avoid double-wrapping when a caller already framed the body.
+    let trimmed = body.trim();
+    if trimmed.starts_with(UNTRUSTED_WEB_BEGIN) && trimmed.ends_with(UNTRUSTED_WEB_END) {
+        return trimmed.to_string();
+    }
+    format!("{UNTRUSTED_WEB_BEGIN}\n{}\n{UNTRUSTED_WEB_END}", body.trim_end())
+}
+
 /// Shared daemon state, built once, lives forever.
 pub struct Daemon {
     fetcher: Arc<Fetcher>,
@@ -529,6 +544,18 @@ mod initialize_tests {
             let hits = text.matches(t.name).count();
             assert_eq!(hits, 1, "{} announced {hits}x, expected once", t.name);
         }
+        assert!(
+            text.contains(super::UNTRUSTED_WEB_BEGIN),
+            "instructions must document untrusted web content markers"
+        );
+    }
+
+    #[test]
+    fn untrusted_web_content_is_framed() {
+        let framed = super::frame_untrusted_web_content("# Title\nhttps://ex.test/\n\nbody");
+        assert!(framed.starts_with(super::UNTRUSTED_WEB_BEGIN));
+        assert!(framed.ends_with(super::UNTRUSTED_WEB_END));
+        assert!(framed.contains("body"));
     }
 
     #[test]

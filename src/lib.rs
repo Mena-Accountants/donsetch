@@ -40,6 +40,7 @@ pub mod paths;
 pub mod pdf;
 pub mod persona;
 pub mod profile;
+pub mod release_sign;
 pub mod rules;
 pub mod search;
 pub mod spec;

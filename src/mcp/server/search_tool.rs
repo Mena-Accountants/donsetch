@@ -125,7 +125,7 @@ async fn search_images_inner(
             "mimeType": "image/png"
         }));
     }
-    content.push(json!({ "type": "text", "text": md }));
+    content.push(json!({ "type": "text", "text": super::frame_untrusted_web_content(&md) }));
 
     let results = out
         .results
@@ -292,7 +292,7 @@ pub(super) async fn render_search_outcome(
     let model = search_model_meta(out, &hs, requested);
     let debug = search_debug_meta(out);
     json!({
-        "content": [{ "type": "text", "text": md }],
+        "content": [{ "type": "text", "text": super::frame_untrusted_web_content(&md) }],
         "structuredContent": model,
         "_meta": {"com.donsetch/search-debug": debug},
     })
@@ -534,7 +534,7 @@ pub(super) async fn search_batch_inner(
     }
 
     json!({
-        "content": [{ "type": "text", "text": markdown }],
+        "content": [{ "type": "text", "text": super::frame_untrusted_web_content(&markdown) }],
         "structuredContent": {
             "ok": true,
             "ok_count": ok,
