@@ -254,6 +254,12 @@ impl Tier2 {
             .final_url
             .clone()
             .unwrap_or_else(|| url.to_string());
+        if let Err(error) = crate::fetch::guards::ensure_url_safe(&landed).await {
+            if let Some(sensor) = sensor {
+                let _ = sensor.finish(Vec::new()).await;
+            }
+            return Err(format!("render landed on a refused URL: {error}"));
+        }
         self.pool.set_last_url(lease.id(), Some(landed.clone()));
         rendered.elapsed = started.elapsed();
         rendered.lane = lease.id();
