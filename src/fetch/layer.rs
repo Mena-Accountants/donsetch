@@ -693,6 +693,17 @@ fn hop_guard(
             Err(FetchError::NonHttpRedirect(_)) => return donsetch_fetch::Hop::Stop,
             Err(error) => return refuse(error),
         };
+        // The sync gate above cannot see where a hostname resolves. When this
+        // guard was built on a runtime, resolve the hop and refuse a private
+        // answer before it is dialed. Without a runtime the sync gate stands.
+        if let Some(handle) = &handle
+            && let Err(error) = handle.block_on(crate::fetch::guards::ensure_url_safe(url.as_str()))
+        {
+            return match error {
+                FetchError::NonHttpRedirect(_) => donsetch_fetch::Hop::Stop,
+                other => refuse(other),
+            };
+        }
         // The session runs on a blocking thread, outside the runtime: waiting
         // on the async gate here is allowed and parks only it.
         if let (Some(gate), Some(handle)) = (&gate, &handle)
@@ -1245,6 +1256,35 @@ mod tests {
             guard("https://a.test/", "mailto:x@a.test"),
             donsetch_fetch::Hop::Stop
         );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_redirect_whose_name_resolves_private_is_refused() {
+        use std::net::SocketAddr;
+        crate::egress::dns::remember(
+            "rebind.ssrf.test",
+            443,
+            &[SocketAddr::from(([169, 254, 169, 254], 443))],
+        );
+        crate::egress::dns::remember(
+            "public.ssrf.test",
+            443,
+            &[SocketAddr::from(([1, 1, 1, 1], 443))],
+        );
+        let refusal: Arc<Mutex<Option<FetchError>>> = Arc::default();
+        let guard = hop_guard(Arc::clone(&refusal), None, None);
+        let guard_ok = hop_guard(Arc::default(), None, None);
+        let (denied, followed) = tokio::task::spawn_blocking(move || {
+            (
+                guard("https://a.test/", "https://rebind.ssrf.test/latest/meta-data/"),
+                guard_ok("https://a.test/", "https://public.ssrf.test/ok"),
+            )
+        })
+        .await
+        .unwrap();
+        assert!(matches!(denied, donsetch_fetch::Hop::Deny(_)));
+        assert!(refusal.lock().unwrap().is_some());
+        assert_eq!(followed, donsetch_fetch::Hop::Follow);
     }
 
     #[test]

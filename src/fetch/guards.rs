@@ -233,10 +233,9 @@ pub(crate) fn validate_url_basic_with_policy(
 /// that layer is gone (the wire is the engine, which resolves on its
 /// own), so the guard is the app-side DNS check. Full DNS pinning
 /// (forcing the dial onto the validated addresses) is still not
-/// implemented. Redirect targets ARE re-validated before they are dialed:
-/// on the app's own hop loop per hop via `validate_redirect_url` (sync),
-/// and on engine-followed chains via the hop consult that re-runs the same
-/// sync gate (`fetch::client::doc_fetch` / `wire_once`).
+/// implemented. Redirect hops run `ensure_url_safe` (including DNS) in
+/// `hop_guard` when that guard was built on a runtime. Connect-time pinning
+/// is still not implemented: the engine resolves the name itself on the dial.
 pub async fn ensure_url_safe(url_str: &str) -> Result<url::Url, crate::error::FetchError> {
     let allow_private_egress = private_egress_allowed();
     let url = validate_url_basic_with_policy(url_str, allow_private_egress, crate::rules::rules())?;
